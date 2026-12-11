@@ -11,7 +11,7 @@
 - [x] Installed backend Python packages (`backend/requirements.txt` → `backend/.venv`) and frontend packages (`frontend/package.json` → `frontend/node_modules`).
 - [x] Initialized GitHub repository `Syda4/CCRMProject` with branch structure.
 
-## Remaining for Day 1 Implementation
-- [ ] Install/start PostgreSQL 16 (Admin PowerShell or Docker Compose).
-- [ ] Scaffold FastAPI app (`backend/app/`) with async SQLAlchemy 2.0 + Alembic migrations and `/health` endpoint.
-- [ ] Implement JWT authentication, RBAC dependencies, and initial seed script.
+- [x] Scaffolded FastAPI app (`backend/app/main.py`) with async SQLAlchemy 2.0 + `asyncpg`, Redis client, and `/health` endpoint.
+- [x] Created all 16 SQLAlchemy ORM models (`backend/app/models/`), Alembic initial migration (`0001_initial_ccrm_schema`), and standalone SQL DDL (`backend/sql/001_create_ccrm_schema.sql`).
+- [x] Implemented Argon2 password hashing, JWT authentication (`/api/v1/auth/login`, `/api/v1/auth/me`), and idempotent seed script (`backend/app/scripts/seed.py`).
+- [ ] Run `001_create_ccrm_schema.sql` / `alembic upgrade head` against local `ccrm` database in PostgreSQL 16 (requires your local `postgres` password in `backend/.env` or pgAdmin 4 Query Tool).
