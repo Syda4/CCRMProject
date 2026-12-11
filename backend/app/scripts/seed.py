@@ -25,11 +25,11 @@ from app.models.user import User
 async def run_seed() -> None:
     """Populate initial demo admin, college, department, contact, and MoU if absent."""
     async with AsyncSessionLocal() as session:
-        existing = await session.execute(select(User).where(User.email == "admin@ccrm.local"))
+        existing = await session.execute(select(User).where(User.email == "admin@ccrm.org"))
         admin = existing.scalar_one_or_none()
         if admin is None:
             admin = User(
-                email="admin@ccrm.local",
+                email="admin@ccrm.org",
                 full_name="CCRM Admin",
                 password_hash=hash_password("ChangeMe123!"),
                 role=UserRole.ADMIN,

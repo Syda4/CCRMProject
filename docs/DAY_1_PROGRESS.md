@@ -13,5 +13,13 @@
 
 - [x] Scaffolded FastAPI app (`backend/app/main.py`) with async SQLAlchemy 2.0 + `asyncpg`, Redis client, and `/health` endpoint.
 - [x] Created all 16 SQLAlchemy ORM models (`backend/app/models/`), Alembic initial migration (`0001_initial_ccrm_schema`), and standalone SQL DDL (`backend/sql/001_create_ccrm_schema.sql`).
-- [x] Implemented Argon2 password hashing, JWT authentication (`/api/v1/auth/login`, `/api/v1/auth/me`), and idempotent seed script (`backend/app/scripts/seed.py`).
-- [ ] Run `001_create_ccrm_schema.sql` / `alembic upgrade head` against local `ccrm` database in PostgreSQL 16 (requires your local `postgres` password in `backend/.env` or pgAdmin 4 Query Tool).
+- [x] Applied PostgreSQL 16 schema in local `ccrm` database via pgAdmin 4.
+- [x] Implemented `docker-compose.yml` (PostgreSQL 16 + Redis 7 + API) and `backend/Dockerfile`.
+- [x] Implemented Argon2 password hashing, JWT authentication (`/api/v1/auth/login`, `/api/v1/auth/me`, `/api/v1/auth/register`), RBAC dependencies (`require_roles`), admin user directory/update endpoints (`/api/v1/users`), audit diff service (`backend/app/services/audit.py`), DB/Redis verifier (`backend/app/scripts/verify_db.py`), and idempotent seed script (`backend/app/scripts/seed.py`).
+- [x] Verified all 8 unit & RBAC functional tests (`pytest -v`: 8 passed).
+
+## Next Local Run Steps (Optional Verification)
+- Copy `backend/.env.example` to `backend/.env` with your local PostgreSQL password, then run:
+  - `.\.venv\Scripts\python.exe -m alembic stamp 0001_initial_ccrm_schema`
+  - `.\.venv\Scripts\python.exe -m app.scripts.verify_db`
+  - `.\.venv\Scripts\python.exe -m app.scripts.seed`
