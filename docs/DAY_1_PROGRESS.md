@@ -11,7 +11,15 @@
 - [x] Installed backend Python packages (`backend/requirements.txt` → `backend/.venv`) and frontend packages (`frontend/package.json` → `frontend/node_modules`).
 - [x] Initialized GitHub repository `Syda4/CCRMProject` with branch structure.
 
-## Remaining for Day 1 Implementation
-- [ ] Install/start PostgreSQL 16 (Admin PowerShell or Docker Compose).
-- [ ] Scaffold FastAPI app (`backend/app/`) with async SQLAlchemy 2.0 + Alembic migrations and `/health` endpoint.
-- [ ] Implement JWT authentication, RBAC dependencies, and initial seed script.
+- [x] Scaffolded FastAPI app (`backend/app/main.py`) with async SQLAlchemy 2.0 + `asyncpg`, Redis client, and `/health` endpoint.
+- [x] Created all 16 SQLAlchemy ORM models (`backend/app/models/`), Alembic initial migration (`0001_initial_ccrm_schema`), and standalone SQL DDL (`backend/sql/001_create_ccrm_schema.sql`).
+- [x] Applied PostgreSQL 16 schema in local `ccrm` database via pgAdmin 4.
+- [x] Implemented `docker-compose.yml` (PostgreSQL 16 + Redis 7 + API) and `backend/Dockerfile`.
+- [x] Implemented Argon2 password hashing, JWT authentication (`/api/v1/auth/login`, `/api/v1/auth/me`, `/api/v1/auth/register`), RBAC dependencies (`require_roles`), admin user directory/update endpoints (`/api/v1/users`), audit diff service (`backend/app/services/audit.py`), DB/Redis verifier (`backend/app/scripts/verify_db.py`), and idempotent seed script (`backend/app/scripts/seed.py`).
+- [x] Verified all 8 unit & RBAC functional tests (`pytest -v`: 8 passed).
+
+## Next Local Run Steps (Optional Verification)
+- Copy `backend/.env.example` to `backend/.env` with your local PostgreSQL password, then run:
+  - `.\.venv\Scripts\python.exe -m alembic stamp 0001_initial_ccrm_schema`
+  - `.\.venv\Scripts\python.exe -m app.scripts.verify_db`
+  - `.\.venv\Scripts\python.exe -m app.scripts.seed`

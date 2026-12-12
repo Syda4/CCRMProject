@@ -17,9 +17,12 @@ build/
 .env
 .env.*
 !.env.example
+backend/storage/
+storage/
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+~$*
