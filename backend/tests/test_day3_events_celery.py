@@ -502,6 +502,69 @@ async def test_roster_import_csv_and_xlsx_pipeline(tmp_path: Path, monkeypatch) 
         assert done_xlsx.status == "completed"
         assert done_xlsx.success_rows == 1
         assert len(session.store[Student]) == 3
+
+        # Empty roster upload rejected (422)
+        empty_resp = client.post(
+            f"/api/v1/colleges/{college.id}/roster-imports",
+            headers=headers,
+            files={"file": ("empty.csv", b"", "text/csv")},
+        )
+        assert empty_resp.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_cross_college_student_registration_rejected() -> None:
+    coord, college, _mou, _deliverable = _build_base_fixtures()
+    now = datetime.now(UTC)
+    other_college = College(
+        id=uuid4(),
+        name="Other Institute",
+        code="OTHER-01",
+        college_type=CollegeType.ENGINEERING.value,
+        tier=CollegeTier.TIER_1.value,
+        status=CollegeStatus.ACTIVE.value,
+        city="Pune",
+        state="Maharashtra",
+        country="India",
+        account_owner_id=coord.id,
+        created_at=now,
+        updated_at=now,
+    )
+    foreign_student = Student(
+        id=uuid4(),
+        college_id=other_college.id,
+        roll_number="OT001",
+        full_name="Foreign Student",
+        email="f@other.edu",
+        graduation_year=2027,
+        skills=[],
+        created_at=now,
+        updated_at=now,
+    )
+    evt = Event(
+        id=uuid4(),
+        college_id=college.id,
+        title="Host College Workshop",
+        event_type=EventType.WORKSHOP.value,
+        mode=EventMode.ON_CAMPUS.value,
+        start_at=now + timedelta(days=1),
+        end_at=now + timedelta(days=1, hours=3),
+        status=EventStatus.REGISTRATION_OPEN.value,
+        organizer_id=coord.id,
+        created_at=now,
+        updated_at=now,
+    )
+    session = _Day3AsyncSession([coord, college, other_college, foreign_student, evt])
+    client = _client(session)
+    try:
+        headers = {"Authorization": f"Bearer {create_access_token(str(coord.id), coord.role)}"}
+        resp = client.post(
+            f"/api/v1/events/{evt.id}/registrations",
+            headers=headers,
+            json={"student_id": str(foreign_student.id), "submission_answers": {}},
+        )
+        assert resp.status_code == 422
     finally:
         app.dependency_overrides.clear()
 

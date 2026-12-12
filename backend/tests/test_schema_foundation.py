@@ -3,7 +3,9 @@
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+import pytest
 
+from app.core.config import Settings
 from app.core.security import create_access_token, decode_access_token, hash_password, verify_password
 from app.main import app
 from app.models import Base
@@ -100,3 +102,16 @@ def test_fastapi_openapi_schema_generates() -> None:
     assert "/api/v1/notifications" in paths
     assert "/api/v1/dashboard/summary" in paths
     assert "/api/v1/audit-logs" in paths
+
+
+def test_production_rejects_default_jwt_secret() -> None:
+    """Production environment must reject default or short JWT secrets."""
+    with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
+        Settings(app_env="production", _env_file=None)
+
+    valid = Settings(
+        app_env="production",
+        jwt_secret_key="a-very-strong-random-production-secret-key-32chars",
+        _env_file=None,
+    )
+    assert valid.app_env == "production"

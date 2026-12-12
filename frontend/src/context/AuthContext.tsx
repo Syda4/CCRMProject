@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { apiFetch, getStoredToken, setStoredToken } from "../lib/api";
+import { apiFetch, AUTH_EXPIRED_EVENT, getStoredToken, setStoredToken } from "../lib/api";
 import type { TokenResponse, User } from "../types/api";
 
 interface AuthContextValue {
@@ -35,6 +35,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void loadMe();
   }, [loadMe]);
+
+  useEffect(() => {
+    function handleExpired() {
+      setUser(null);
+    }
+    window.addEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, handleExpired);
+  }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const body = new URLSearchParams();

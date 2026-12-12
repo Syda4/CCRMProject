@@ -1,4 +1,5 @@
 const TOKEN_STORAGE_KEY = "ccrm_access_token";
+export const AUTH_EXPIRED_EVENT = "ccrm:unauthorized";
 
 export class ApiError extends Error {
   status: number;
@@ -35,6 +36,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     return undefined as T;
   }
   if (!response.ok) {
+    if (response.status === 401 && path !== "/auth/login" && getStoredToken()) {
+      setStoredToken(null);
+      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
+    }
     let message = `Request failed (${response.status})`;
     try {
       const data = (await response.json()) as { detail?: string };

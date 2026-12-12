@@ -1,8 +1,12 @@
 """Async Redis client helper for health checks and caching."""
 
+import logging
+
 import redis.asyncio as aioredis
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def create_redis_client() -> aioredis.Redis:
@@ -16,7 +20,8 @@ async def ping_redis() -> bool:
     client = create_redis_client()
     try:
         return bool(await client.ping())
-    except Exception:
+    except Exception as exc:
+        logger.warning("Redis health ping failed: %s", type(exc).__name__)
         return False
     finally:
         await client.aclose()

@@ -1,14 +1,15 @@
 """Batch student roster upload and Celery job tracking endpoints."""
 
+import logging
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
+from app.core.database import AsyncSessionLocal, get_db
 from app.core.deps import get_current_user, require_roles
 from app.models.college import College
 from app.models.enums import AuditAction, JobStatus, UserRole
@@ -18,18 +19,27 @@ from app.models.user import User
 from app.schemas.event import RosterImportJobRead
 from app.services.audit import record_audit_log
 from app.services.crud_helpers import get_active_or_404
+from app.services.roster import process_roster_import_job
 from app.workers.tasks import task_process_roster_import
 
 router = APIRouter(tags=["roster-imports"])
+logger = logging.getLogger(__name__)
 
 IMPORT_STORAGE_DIR = Path("storage/imports")
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xlsm"}
+MAX_ROSTER_BYTES = 10 * 1024 * 1024  # 10 MB upload cap
 
 
 def enqueue_roster_job(job_id: str) -> str:
     """Dispatch Celery roster import task (isolated helper for testability)."""
     async_result = task_process_roster_import.delay(job_id)
     return str(async_result.id)
+
+
+async def _run_local_roster_fallback(job_id: UUID) -> None:
+    """Process uploaded roster via FastAPI BackgroundTasks when Redis broker is down."""
+    async with AsyncSessionLocal() as session:
+        await process_roster_import_job(session, job_id)
 
 
 @router.post(
@@ -40,6 +50,7 @@ def enqueue_roster_job(job_id: str) -> str:
 async def upload_roster_import(
     college_id: UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
     actor: Annotated[
         User,
@@ -51,20 +62,36 @@ async def upload_roster_import(
     """Upload a CSV/XLSX student roster and enqueue Celery batch processing."""
     await get_active_or_404(db, College, college_id, "College not found")
     if event_id is not None:
-        await get_active_or_404(db, Event, event_id, "Event not found")
+        event = await get_active_or_404(db, Event, event_id, "Event not found")
+        if event.college_id != college_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="event_id does not belong to the specified college",
+            )
 
-    filename = file.filename or "roster.csv"
-    suffix = Path(filename).suffix.lower()
+    safe_filename = Path(file.filename or "roster.csv").name
+    suffix = Path(safe_filename).suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only .csv, .xlsx, and .xlsm roster files are supported",
         )
 
+    content = await file.read(MAX_ROSTER_BYTES + 1)
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Uploaded roster file is empty",
+        )
+    if len(content) > MAX_ROSTER_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Roster file exceeds 10 MB size limit",
+        )
+
     IMPORT_STORAGE_DIR.mkdir(parents=True, exist_ok=True)
     job_id = uuid4()
     dest = IMPORT_STORAGE_DIR / f"{job_id}{suffix}"
-    content = await file.read()
     dest.write_bytes(content)
 
     task_id = f"pending-{job_id}"
@@ -80,13 +107,18 @@ async def upload_roster_import(
     db.add(job)
     await db.flush()
 
+    broker_dispatched = False
     try:
         dispatched_id = enqueue_roster_job(str(job.id))
         if dispatched_id:
             job.celery_task_id = dispatched_id
-    except Exception:
-        # Keep queued job record even if Redis broker is temporarily unreachable in dev
-        pass
+            broker_dispatched = True
+    except Exception as exc:
+        logger.warning(
+            "Celery broker unavailable (%s); falling back to FastAPI BackgroundTasks for job %s",
+            type(exc).__name__,
+            job.id,
+        )
 
     await record_audit_log(
         db,
@@ -94,11 +126,15 @@ async def upload_roster_import(
         entity_type="roster_import_job",
         entity_id=job.id,
         action=AuditAction.CREATE,
-        diff_payload={"after": {"college_id": str(college_id), "file": filename, "status": job.status}},
+        diff_payload={"after": {"college_id": str(college_id), "file": safe_filename, "status": job.status}},
         ip_address=request.client.host if request.client else None,
     )
     await db.commit()
     await db.refresh(job)
+
+    if not broker_dispatched:
+        background_tasks.add_task(_run_local_roster_fallback, job.id)
+
     return job
 
 

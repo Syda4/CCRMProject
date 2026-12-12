@@ -15,7 +15,12 @@ from app.models.event import Student
 from app.models.user import User
 from app.schemas.event import StudentCreate, StudentListResponse, StudentRead, StudentUpdate
 from app.services.audit import record_audit_log
-from app.services.crud_helpers import apply_updates_and_diff, get_active_or_404, json_safe_value
+from app.services.crud_helpers import (
+    apply_updates_and_diff,
+    get_active_or_404,
+    json_safe_value,
+    verify_department_belongs_to_college,
+)
 
 router = APIRouter(prefix="/students", tags=["students"])
 
@@ -79,6 +84,7 @@ async def create_student(
 ) -> Student:
     """Create a student profile enforcing active (college_id, roll_number) and email uniqueness."""
     await get_active_or_404(db, College, payload.college_id, "College not found")
+    await verify_department_belongs_to_college(db, payload.college_id, payload.department_id)
 
     dup = await db.execute(
         select(Student).where(
@@ -145,7 +151,10 @@ async def update_student(
 ) -> Student:
     """Update student academic profile or skill tags."""
     student = await get_active_or_404(db, Student, student_id, "Student not found")
-    before, after = apply_updates_and_diff(student, payload.model_dump(exclude_unset=True))
+    updates = payload.model_dump(exclude_unset=True)
+    if "department_id" in updates:
+        await verify_department_belongs_to_college(db, student.college_id, updates["department_id"])
+    before, after = apply_updates_and_diff(student, updates)
     if after:
         await record_audit_log(
             db,

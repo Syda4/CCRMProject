@@ -1,13 +1,14 @@
 """Executive Dashboard KPI aggregation endpoint with Redis short-TTL caching."""
 
 import json
-from datetime import UTC, date, datetime, timedelta
+import logging
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -22,6 +23,7 @@ from app.models.mou import MoU
 from app.models.user import User
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+logger = logging.getLogger(__name__)
 
 DASHBOARD_CACHE_KEY = "ccrm:dashboard:summary:v1"
 DASHBOARD_CACHE_TTL_SECONDS = 30
@@ -65,7 +67,8 @@ async def _read_cache() -> dict[str, Any] | None:
             data = json.loads(raw)
             data["cached"] = True
             return data
-    except Exception:
+    except Exception as exc:
+        logger.warning("Dashboard cache read skipped (%s)", type(exc).__name__)
         return None
     finally:
         await client.aclose()
@@ -76,7 +79,8 @@ async def _write_cache(payload: dict[str, Any]) -> None:
     client = create_redis_client()
     try:
         await client.set(DASHBOARD_CACHE_KEY, json.dumps(payload, default=str), ex=DASHBOARD_CACHE_TTL_SECONDS)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Dashboard cache write skipped (%s)", type(exc).__name__)
         return None
     finally:
         await client.aclose()
@@ -144,7 +148,9 @@ async def get_dashboard_summary(
     ).scalars().all()
     upcoming_events = sum(1 for e in events if e.start_at >= now)
 
-    engagements = (await db.execute(select(StudentEngagement))).scalars().all()
+    total_student_engagements = (
+        await db.execute(select(func.count()).select_from(StudentEngagement))
+    ).scalar_one()
 
     summary = DashboardSummaryResponse(
         total_colleges=len(colleges),
@@ -161,7 +167,7 @@ async def get_dashboard_summary(
         scheduled_follow_ups=scheduled_fu,
         overdue_follow_ups=overdue_fu,
         upcoming_events=upcoming_events,
-        total_student_engagements=len(engagements),
+        total_student_engagements=total_student_engagements,
         top_colleges=[
             CollegeHealthRank(
                 id=c.id,

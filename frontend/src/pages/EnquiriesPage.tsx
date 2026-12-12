@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Clock } from "lucide-react";
 import { StatusPill } from "../components/Badges";
-import { apiFetch } from "../lib/api";
+import { ApiError, apiFetch } from "../lib/api";
 import type { Enquiry, FollowUpActivity, PagedResponse } from "../types/api";
 
 const KANBAN_COLUMNS = ["new", "qualified", "proposal_sent", "converted", "lost"] as const;
@@ -31,7 +31,7 @@ export function EnquiriesPage() {
     },
   });
 
-  // React 19 + TanStack Query optimistic status toggle for follow-up completion
+  // Optimistic status toggle for follow-up completion
   const completeActivityMutation = useMutation({
     mutationFn: (activityId: string) =>
       apiFetch<FollowUpActivity>(`/activities/${activityId}/complete`, {
@@ -59,39 +59,46 @@ export function EnquiriesPage() {
   });
 
   const enquiries = enquiriesResp?.items ?? [];
+  const activeError = moveStageMutation.error ?? completeActivityMutation.error;
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Enquiry Pipeline & Follow-Up Activities</h1>
-        <p className="text-sm text-slate-500">
+        <h1 className="text-2xl font-bold text-stone-900">Enquiry Pipeline & Follow-Up Activities</h1>
+        <p className="text-sm text-stone-500">
           Kanban stage management with SLA monitoring and optimistic follow-up completion
         </p>
       </div>
+
+      {activeError && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          {activeError instanceof ApiError ? activeError.message : "Operation failed"}
+        </div>
+      )}
 
       {/* Kanban Board */}
       <div className="grid gap-4 md:grid-cols-3 xl:grid-cols-5">
         {KANBAN_COLUMNS.map((col) => {
           const cards = enquiries.filter((e) => e.status === col);
           return (
-            <div key={col} className="flex flex-col rounded-xl border border-slate-200 bg-slate-100/70 p-3">
+            <div key={col} className="flex flex-col rounded-xl border border-stone-200 bg-stone-100/70 p-3">
               <div className="mb-3 flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                <span className="text-xs font-bold uppercase tracking-wider text-stone-700">
                   {col.replaceAll("_", " ")}
                 </span>
-                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600">
+                <span className="rounded-full bg-white px-2 py-0.5 font-mono text-xs font-semibold text-stone-600">
                   {cards.length}
                 </span>
               </div>
               <div className="space-y-2.5">
                 {cards.map((card) => (
-                  <div key={card.id} className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs">
+                  <div key={card.id} className="rounded-lg border border-stone-200 bg-white p-3 shadow-2xs">
                     <div className="mb-1.5 flex items-center justify-between gap-2">
                       <StatusPill value={card.priority} />
-                      <span className="text-[11px] text-slate-400">v{card.version}</span>
+                      <span className="font-mono text-[11px] text-stone-400">v{card.version}</span>
                     </div>
-                    <div className="text-sm font-semibold text-slate-900">{card.subject}</div>
-                    <div className="mt-1 line-clamp-2 text-xs text-slate-500">{card.description}</div>
+                    <div className="text-sm font-semibold text-stone-900">{card.subject}</div>
+                    <div className="mt-1 line-clamp-2 text-xs text-stone-500">{card.description}</div>
                     {col !== "converted" && col !== "lost" && (
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {col === "new" && (
@@ -100,7 +107,7 @@ export function EnquiriesPage() {
                             onClick={() =>
                               moveStageMutation.mutate({ id: card.id, version: card.version, status: "qualified" })
                             }
-                            className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                            className="rounded bg-teal-50 px-2 py-1 text-[11px] font-medium text-teal-800 hover:bg-teal-100"
                           >
                             Qualify →
                           </button>
@@ -111,7 +118,7 @@ export function EnquiriesPage() {
                             onClick={() =>
                               moveStageMutation.mutate({ id: card.id, version: card.version, status: "proposal_sent" })
                             }
-                            className="rounded bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100"
+                            className="rounded bg-teal-50 px-2 py-1 text-[11px] font-medium text-teal-800 hover:bg-teal-100"
                           >
                             Send Proposal →
                           </button>
@@ -127,17 +134,17 @@ export function EnquiriesPage() {
       </div>
 
       {/* Follow-Up Activities */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-        <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-slate-900">
-          <Clock className="h-4 w-4 text-indigo-600" />
+      <div className="rounded-xl border border-stone-200 bg-white p-5 shadow-2xs">
+        <h2 className="mb-4 flex items-center gap-2 text-base font-semibold text-stone-900">
+          <Clock className="h-4 w-4 text-teal-700" />
           Follow-Up Activity Queue ({activitiesResp?.total ?? 0})
         </h2>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-stone-100">
           {activitiesResp?.items.map((act) => (
             <div key={act.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div>
-                <div className="text-sm font-medium text-slate-900">{act.subject}</div>
-                <div className="text-xs text-slate-500">
+                <div className="text-sm font-medium text-stone-900">{act.subject}</div>
+                <div className="text-xs text-stone-500">
                   {act.activity_type.replaceAll("_", " ")} •{" "}
                   {act.next_follow_up_at ? `Next: ${new Date(act.next_follow_up_at).toLocaleString()}` : "No next date"}
                 </div>
@@ -148,7 +155,7 @@ export function EnquiriesPage() {
                   <button
                     type="button"
                     onClick={() => completeActivityMutation.mutate(act.id)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     Complete

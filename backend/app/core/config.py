@@ -1,7 +1,11 @@
 """Application settings loaded from environment variables or .env."""
 
 from functools import lru_cache
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_DEV_JWT_SECRET = "change-this-dev-secret-key-at-least-32-chars"
 
 
 class Settings(BaseSettings):
@@ -9,14 +13,14 @@ class Settings(BaseSettings):
 
     app_name: str = "CCRM API"
     app_env: str = "development"
-    debug: bool = True
+    debug: bool = False
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/ccrm"
     redis_url: str = "redis://localhost:6379/0"
     celery_broker_url: str = "redis://localhost:6379/1"
     celery_result_backend: str = "redis://localhost:6379/2"
 
-    jwt_secret_key: str = "change-this-dev-secret-key-at-least-32-chars"
+    jwt_secret_key: str = DEFAULT_DEV_JWT_SECRET
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 60
 
@@ -27,6 +31,16 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        """Reject insecure default JWT secrets when running in production."""
+        if self.app_env.lower() == "production":
+            if self.jwt_secret_key == DEFAULT_DEV_JWT_SECRET or len(self.jwt_secret_key) < 32:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be overridden with a 32+ char secret in production"
+                )
+        return self
 
 
 @lru_cache

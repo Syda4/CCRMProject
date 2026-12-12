@@ -33,11 +33,15 @@ from app.models.user import User
 
 
 class _StubResult:
-    def __init__(self, rows: list[Any]) -> None:
+    def __init__(self, rows: list[Any], count_val: int | None = None) -> None:
         self._rows = rows
+        self._count_val = count_val
 
     def scalar_one_or_none(self) -> Any:
         return self._rows[0] if self._rows else None
+
+    def scalar_one(self) -> Any:
+        return self._count_val if self._count_val is not None else self._rows[0]
 
     def scalars(self) -> "_StubResult":
         return self
@@ -51,10 +55,14 @@ class _DashboardAsyncSession:
         self.data = data
 
     async def execute(self, stmt: Any) -> _StubResult:
-        target_cls = stmt.column_descriptions[0]["entity"]
+        desc = stmt.column_descriptions[0]
+        is_count = desc["entity"] is None and "count" in str(desc["expr"]).lower()
+        target_cls = desc["entity"] or stmt.get_final_froms()[0].entity_namespace
         rows = list(self.data.get(target_cls, []))
         if hasattr(target_cls, "deleted_at"):
             rows = [r for r in rows if getattr(r, "deleted_at", None) is None]
+        if is_count:
+            return _StubResult([], count_val=len(rows))
         return _StubResult(rows)
 
 
@@ -157,8 +165,17 @@ def test_dashboard_summary_kpis_and_cache(monkeypatch) -> None:
         async def set(self, key: str, value: str, ex: int | None = None):
             fake_cache[key] = value
 
-        async def incr(self, key: str) -> int:
-            return 1
+        def pipeline(self):
+            return self
+
+        def incr(self, key: str):
+            return self
+
+        def ttl(self, key: str):
+            return self
+
+        async def execute(self):
+            return [1, 60]
 
         async def expire(self, key: str, ttl: int) -> None:
             return None

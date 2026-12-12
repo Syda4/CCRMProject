@@ -27,22 +27,25 @@ export function Layout() {
 
   const { data: notifData } = useQuery({
     queryKey: ["notifications", "unread-badge"],
-    queryFn: () => apiFetch<{ items: NotificationItem[]; total: number; unread_count: number }>("/notifications?unread_only=true&limit=1"),
+    queryFn: () =>
+      apiFetch<{ items: NotificationItem[]; total: number; unread_count: number }>(
+        "/notifications?unread_only=true&limit=1"
+      ),
     refetchInterval: 30_000,
   });
 
   const unreadCount = notifData?.unread_count ?? 0;
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
-      <aside className="flex w-64 flex-col border-r border-slate-200 bg-slate-900 text-slate-100">
-        <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white">
-            CC
+    <div className="flex min-h-screen bg-stone-50">
+      <aside className="flex w-64 flex-col border-r border-stone-800 bg-stone-950 text-stone-100">
+        <div className="flex items-center gap-3 border-b border-stone-800 px-5 py-4">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-teal-700 font-mono text-sm font-bold text-white">
+            CR
           </div>
           <div>
-            <div className="text-sm font-semibold tracking-wide">CCRM Platform</div>
-            <div className="text-xs text-slate-400">College Corporate CRM</div>
+            <div className="text-sm font-bold tracking-tight text-stone-50">CCRM Platform</div>
+            <div className="text-xs text-stone-400">College Corporate CRM</div>
           </div>
         </div>
 
@@ -55,8 +58,8 @@ export function Layout() {
               className={({ isActive }) =>
                 `flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition ${
                   isActive
-                    ? "bg-indigo-600 text-white shadow-sm"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                    ? "bg-teal-700 text-white shadow-xs"
+                    : "text-stone-300 hover:bg-stone-900 hover:text-stone-50"
                 }`
               }
             >
@@ -65,7 +68,7 @@ export function Layout() {
                 {label}
               </span>
               {to === "/notifications" && unreadCount > 0 && (
-                <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                <span className="rounded-full bg-amber-600 px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
                   {unreadCount}
                 </span>
               )}
@@ -73,18 +76,18 @@ export function Layout() {
           ))}
         </nav>
 
-        <div className="border-t border-slate-800 p-4">
+        <div className="border-t border-stone-800 p-4">
           <div className="mb-3">
-            <div className="truncate text-sm font-medium text-white">{user?.full_name}</div>
-            <div className="truncate text-xs text-slate-400">{user?.email}</div>
-            <span className="mt-1 inline-block rounded bg-slate-800 px-2 py-0.5 text-[11px] uppercase tracking-wider text-indigo-300">
+            <div className="truncate text-sm font-medium text-stone-100">{user?.full_name}</div>
+            <div className="truncate text-xs text-stone-400">{user?.email}</div>
+            <span className="mt-1.5 inline-block rounded bg-stone-900 px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-teal-300 ring-1 ring-stone-700">
               {user?.role.replaceAll("_", " ")}
             </span>
           </div>
           <button
             type="button"
             onClick={logout}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-stone-700 px-3 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-900 hover:text-white"
           >
             <LogOut className="h-3.5 w-3.5" />
             Sign Out

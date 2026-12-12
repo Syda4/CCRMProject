@@ -102,7 +102,12 @@ async def register_student_for_event(
             detail=f"Registrations closed for event in '{event.status}' status",
         )
 
-    await get_active_or_404(db, Student, payload.student_id, "Student not found")
+    student = await get_active_or_404(db, Student, payload.student_id, "Student not found")
+    if student.college_id != event.college_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Student does not belong to the hosting college for this event",
+        )
     _validate_submission_answers(event.form_schema, payload.submission_answers)
 
     dup = await db.execute(

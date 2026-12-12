@@ -14,7 +14,12 @@ from app.models.enums import AuditAction, ContactRole, ContactStatus, UserRole
 from app.models.user import User
 from app.schemas.college import ContactCreate, ContactListResponse, ContactRead, ContactUpdate
 from app.services.audit import record_audit_log
-from app.services.crud_helpers import apply_updates_and_diff, get_active_or_404, json_safe_value
+from app.services.crud_helpers import (
+    apply_updates_and_diff,
+    get_active_or_404,
+    json_safe_value,
+    verify_department_belongs_to_college,
+)
 
 router = APIRouter(tags=["contacts"])
 
@@ -83,6 +88,7 @@ async def create_college_contact(
 ) -> InstitutionalContact:
     """Create an institutional contact for a college, enforcing unique email and single primary."""
     await get_active_or_404(db, College, college_id, "College not found")
+    await verify_department_belongs_to_college(db, college_id, payload.department_id)
     existing = await db.execute(
         select(InstitutionalContact).where(
             InstitutionalContact.college_id == college_id,
@@ -146,6 +152,8 @@ async def update_contact(
     """Update institutional contact details, status, or primary flag."""
     contact = await get_active_or_404(db, InstitutionalContact, contact_id, "Contact not found")
     updates = payload.model_dump(exclude_unset=True)
+    if "department_id" in updates:
+        await verify_department_belongs_to_college(db, contact.college_id, updates["department_id"])
 
     if updates.get("email") and updates["email"] != contact.email:
         dup = await db.execute(

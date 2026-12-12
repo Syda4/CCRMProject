@@ -338,6 +338,7 @@ async def update_deliverable_progress(
 ) -> MoUDeliverable:
     """Record deliverable completion progress and auto-update status."""
     deliverable = await get_active_or_404(db, MoUDeliverable, deliverable_id, "Deliverable not found")
+    await get_active_or_404(db, MoU, deliverable.mou_id, "Parent MoU not found")
     before_count = deliverable.completed_count
     before_status = deliverable.status
 

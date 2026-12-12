@@ -9,6 +9,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.college import Department
+
 ModelT = TypeVar("ModelT")
 
 
@@ -41,6 +43,22 @@ async def get_active_or_404(
     if obj is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=detail)
     return obj
+
+
+async def verify_department_belongs_to_college(
+    db: AsyncSession,
+    college_id: UUID,
+    department_id: UUID | None,
+) -> None:
+    """Ensure department_id exists and belongs to college_id."""
+    if department_id is None:
+        return
+    dept = (await db.execute(select(Department).where(Department.id == department_id))).scalar_one_or_none()
+    if dept is None or dept.college_id != college_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="department_id does not belong to the specified college",
+        )
 
 
 def check_and_bump_version(entity: Any, expected_version: int) -> None:

@@ -12,7 +12,7 @@ from app.core.deps import get_current_user, require_roles
 from app.models.college import College
 from app.models.enums import AuditAction, EventMode, EventStatus, EventType, UserRole
 from app.models.event import Event, EventSession
-from app.models.mou import MoUDeliverable
+from app.models.mou import MoU, MoUDeliverable
 from app.models.user import User
 from app.schemas.event import (
     EventCreate,
@@ -80,6 +80,20 @@ async def create_event(
 ) -> EventDetailRead:
     """Create an Event/Workshop with optional multi-track sessions and dynamic registration schema."""
     await get_active_or_404(db, College, payload.college_id, "College not found")
+    if payload.mou_id is not None:
+        mou = await get_active_or_404(db, MoU, payload.mou_id, "MoU not found")
+        if mou.college_id != payload.college_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="mou_id does not belong to the specified college",
+            )
+    if payload.deliverable_id is not None:
+        deliv = await get_active_or_404(db, MoUDeliverable, payload.deliverable_id, "MoU deliverable not found")
+        if payload.mou_id is not None and deliv.mou_id != payload.mou_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="deliverable_id does not belong to the specified MoU",
+            )
 
     event = Event(
         college_id=payload.college_id,
