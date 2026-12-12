@@ -22,21 +22,37 @@ from app.models.mou import MoU, MoUDeliverable
 from app.models.user import User
 
 
+SEED_USERS = [
+    ("admin@ccrm.org", "CCRM Admin", "ChangeMe123!", UserRole.ADMIN, "National"),
+    ("pm@ccrm.org", "Priya Manager", "ManagerPass123!", UserRole.PARTNERSHIP_MANAGER, "South"),
+    ("coord@ccrm.org", "Karthik Coordinator", "CoordPass123!", UserRole.COORDINATOR, "South"),
+    ("viewer@ccrm.org", "Ananya Viewer", "ViewerPass123!", UserRole.VIEWER, "National"),
+]
+
+
 async def run_seed() -> None:
-    """Populate initial demo admin, college, department, contact, and MoU if absent."""
+    """Populate initial demo users across all 4 roles plus sample college and MoU if absent."""
     async with AsyncSessionLocal() as session:
-        existing = await session.execute(select(User).where(User.email == "admin@ccrm.org"))
-        admin = existing.scalar_one_or_none()
-        if admin is None:
-            admin = User(
-                email="admin@ccrm.org",
-                full_name="CCRM Admin",
-                password_hash=hash_password("ChangeMe123!"),
-                role=UserRole.ADMIN,
-                region_scope="National",
-            )
-            session.add(admin)
-            await session.flush()
+        users_by_role: dict[UserRole, User] = {}
+        seeded_credentials: list[tuple[str, str, str, str]] = []
+
+        for email, full_name, raw_password, role, region_scope in SEED_USERS:
+            existing = await session.execute(select(User).where(User.email == email))
+            user = existing.scalar_one_or_none()
+            if user is None:
+                user = User(
+                    email=email,
+                    full_name=full_name,
+                    password_hash=hash_password(raw_password),
+                    role=role.value,
+                    region_scope=region_scope,
+                )
+                session.add(user)
+                await session.flush()
+            users_by_role[role] = user
+            seeded_credentials.append((role.value, str(user.id), email, raw_password))
+
+        admin = users_by_role[UserRole.ADMIN]
 
         existing_college = await session.execute(select(College).where(College.code == "IITM-001"))
         if existing_college.scalar_one_or_none() is None:
@@ -109,6 +125,8 @@ async def run_seed() -> None:
             )
 
         await session.commit()
+        for role_name, user_id, email, raw_password in seeded_credentials:
+            print(f"{role_name} | id={user_id} | email={email} | password={raw_password}")
 
 
 if __name__ == "__main__":
