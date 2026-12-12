@@ -91,4 +91,11 @@ def test_fastapi_openapi_schema_generates() -> None:
     assert "/api/v1/enquiries/{enquiry_id}/convert-to-mou" in paths
     assert "/api/v1/enquiries/{enquiry_id}/convert-to-event" in paths
     assert "/api/v1/activities/{activity_id}/complete" in paths
+    assert "/api/v1/events" in paths
+    assert "/api/v1/events/{event_id}/sessions" in paths
+    assert "/api/v1/events/{event_id}/registrations" in paths
+    assert "/api/v1/students" in paths
+    assert "/api/v1/certificates/{certificate_code}" in paths
+    assert "/api/v1/colleges/{college_id}/roster-imports" in paths
+    assert "/api/v1/notifications" in paths
     assert "/api/v1/audit-logs" in paths
