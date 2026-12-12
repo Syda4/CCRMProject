@@ -98,4 +98,5 @@ def test_fastapi_openapi_schema_generates() -> None:
     assert "/api/v1/certificates/{certificate_code}" in paths
     assert "/api/v1/colleges/{college_id}/roster-imports" in paths
     assert "/api/v1/notifications" in paths
+    assert "/api/v1/dashboard/summary" in paths
     assert "/api/v1/audit-logs" in paths
