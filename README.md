@@ -1,28 +1,47 @@
 # CCRM — Centralized College Corporate Relationship Management System
 
-A scalable, Python full-stack **College Corporate Relationship Management System (CCRM)** designed for the **Object Automation Open Challenge** to centralize college partnerships, institutional contacts, MoUs & deliverables, events/workshops, student engagements, enquiries, and follow-up activities.
+A scalable, Python full-stack **College Corporate Relationship Management System (CCRM)** built for the **Object Automation Open Challenge** to centralize college partnerships, institutional contacts, MoUs & deliverables, events/workshops, student engagements, enquiries, and follow-up activities.
 
 ## Tech Stack
-- **Frontend:** React 19 + TypeScript + Tailwind CSS (Vite)
+- **Frontend:** React 19 + TypeScript + Tailwind CSS v4 + TanStack Query (Vite)
 - **Backend:** FastAPI (Async Python REST API + OpenAPI docs)
 - **Database:** PostgreSQL 16 (Relational integrity + `JSONB` metadata + `GIN` & partial indexes + monthly partitioned `audit_logs`)
-- **Background Workers:** Celery + Redis 7 (Automated MoU/SLA alerts, follow-up reminders, chunked batch student roster ingestion, nightly relationship health scoring)
+- **Background Workers:** Celery + Redis 7 (Automated MoU/SLA alerts, follow-up reminders, chunked batch student roster ingestion, nightly relationship health scoring, dashboard caching & rate limiting)
 
-## Planning & Architecture Documents
+## Planning & Documentation
 - [Architecture, PostgreSQL 16 Schema, ER & Class Diagrams](./CCRM_ARCHITECTURE_AND_SCHEMA.md)
 - [4-Day Delivery Plan (Dec 10 – Dec 13, 2026)](./CCRM_4_DAY_PLAN.md)
+- [Day 1 Overview](./docs/DAY_1_FUNCTIONALITIES_OVERVIEW.md) | [Day 2 Overview](./docs/DAY_2_FUNCTIONALITIES_OVERVIEW.md) | [Day 3 Overview](./docs/DAY_3_FUNCTIONALITIES_OVERVIEW.md)
 
-## 4-Day Branch Roadmap (Deadline: Dec 13, 2026)
+## Quick Start (Local Development)
 
-| Day | Date | Branch | Milestone |
-| :--- | :--- | :--- | :--- |
-| **Day 1** | Dec 10, 2026 | `day-1/architecture-db-foundation` | Architecture & schema design, Docker/env setup, dependencies (`backend/`, `frontend/`), DB migrations & Auth/RBAC foundation |
-| **Day 2** | Dec 11, 2026 | `day-2/core-crm-mou-enquiry-api` | Colleges, Departments, Contacts, MoUs & Deliverables lifecycle, Enquiries & Follow-Up Activities APIs |
-| **Day 3** | Dec 12, 2026 | `day-3/events-roster-celery-workers` | Events, Sessions, Student Engagements, Certificates & Celery + Redis 7 workers |
-| **Day 4** | Dec 13, 2026 | `day-4/react-ui-integration-release` | React 19 + TypeScript UI, OpenAPI integration, caching, E2E QA & `v1.0.0` release to `main` |
+### 1. Backend API & Workers
+```powershell
+cd backend
+copy .env.example .env   # set your PostgreSQL 16 password in DATABASE_URL
+.\.venv\Scripts\python.exe -m alembic stamp 0001_initial_ccrm_schema
+.\.venv\Scripts\python.exe -m app.scripts.seed
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+Start Celery Worker & Beat (with Redis running):
+```powershell
+.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app worker --loglevel=info --pool=solo
+.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app beat --loglevel=info
+```
 
-## Local Environment Status
-- **Backend dependencies:** `backend/requirements.txt` (installed in `backend/.venv`)
-- **Frontend dependencies:** `frontend/package.json` (installed in `frontend/node_modules`)
-- **Cache/Broker:** Redis (`redis-windows` 8.10.3)
-- **Database:** PostgreSQL 16 (configured via local Admin install or Docker Compose)
+### 2. Frontend UI (React 19 + Vite)
+```powershell
+cd frontend
+npm run dev   # http://localhost:5173 (proxies /api -> http://localhost:8000)
+```
+
+### 3. Run Automated Tests & Build
+```powershell
+# Backend (15 tests)
+cd backend
+.\.venv\Scripts\python.exe -m pytest -v
+
+# Frontend Type-check & Production Build
+cd frontend
+npm run build
+```
