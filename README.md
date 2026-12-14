@@ -11,8 +11,6 @@ Centralized College Corporate Relationship Management (CCRM) is a Python full-st
 ## 2. Architecture and Project Documentation
 
 - [Architecture, PostgreSQL 16 Schema, ER & Class Diagrams](./CCRM_ARCHITECTURE_AND_SCHEMA.md)
-- [4-Day Delivery Plan](./CCRM_4_DAY_PLAN.md)
-- Milestone Overviews: [Day 1](./docs/DAY_1_FUNCTIONALITIES_OVERVIEW.md) | [Day 2](./docs/DAY_2_FUNCTIONALITIES_OVERVIEW.md) | [Day 3](./docs/DAY_3_FUNCTIONALITIES_OVERVIEW.md) | [Day 4](./docs/DAY_4_FUNCTIONALITIES_OVERVIEW.md)
 
 ## 3. Prerequisites
 
