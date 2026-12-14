@@ -1,4 +1,4 @@
-# CCRM — Centralized College Corporate Relationship Management System
+﻿# CCRM â€” Centralized College Corporate Relationship Management System
 
 A scalable, Python full-stack **College Corporate Relationship Management System (CCRM)** designed for the **Object Automation Open Challenge** to centralize college partnerships, institutional contacts, MoUs & deliverables, events/workshops, student engagements, enquiries, and follow-up activities.
 
@@ -10,7 +10,6 @@ A scalable, Python full-stack **College Corporate Relationship Management System
 
 ## Planning & Architecture Documents
 - [Architecture, PostgreSQL 16 Schema, ER & Class Diagrams](./CCRM_ARCHITECTURE_AND_SCHEMA.md)
-- [4-Day Delivery Plan (Dec 10 – Dec 13, 2026)](./CCRM_4_DAY_PLAN.md)
 
 ## 4-Day Branch Roadmap (Deadline: Dec 13, 2026)
 
