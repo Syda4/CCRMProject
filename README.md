@@ -1,4 +1,4 @@
-﻿# CCRM â€” Centralized College Corporate Relationship Management System
+# CCRM - Centralized College Corporate Relationship Management System
 
 Centralized College Corporate Relationship Management (CCRM) is a Python full-stack platform built for the Object Automation Open Challenge to manage institutional partnerships, Academic Pulse tracking, academic calendar blackout windows, MoU obligation pacing, corporate enquiries, campus events, batch student rosters, and certificate verification.
 
