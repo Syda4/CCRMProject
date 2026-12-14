@@ -174,6 +174,21 @@ class _InMemoryAsyncSession:
         return True
 
 
+def _make_admin() -> User:
+    now = datetime.now(UTC)
+    return User(
+        id=uuid4(),
+        email="admin@ccrm.org",
+        full_name="System Admin",
+        password_hash=hash_password("Pass1234!"),
+        role=UserRole.ADMIN.value,
+        region_scope="National",
+        is_active=True,
+        created_at=now,
+        updated_at=now,
+    )
+
+
 def _seed_users() -> tuple[User, User, User]:
     now = datetime.now(UTC)
     manager = User(
@@ -218,10 +233,12 @@ def _client_with_store(session: _InMemoryAsyncSession) -> TestClient:
 
 
 def test_colleges_departments_and_contacts_lifecycle() -> None:
+    admin = _make_admin()
     manager, coord, viewer = _seed_users()
-    session = _InMemoryAsyncSession([manager, coord, viewer])
+    session = _InMemoryAsyncSession([admin, manager, coord, viewer])
     client = _client_with_store(session)
     try:
+        admin_headers = {"Authorization": f"Bearer {create_access_token(str(admin.id), admin.role)}"}
         pm_headers = {"Authorization": f"Bearer {create_access_token(str(manager.id), manager.role)}"}
         viewer_headers = {"Authorization": f"Bearer {create_access_token(str(viewer.id), viewer.role)}"}
         coord_headers = {"Authorization": f"Bearer {create_access_token(str(coord.id), coord.role)}"}
@@ -329,8 +346,9 @@ def test_colleges_departments_and_contacts_lifecycle() -> None:
         assert len(primaries) == 1
         assert primaries[0]["email"] == "dean@alpha.edu"
 
-        # Soft delete college hides it from get
-        assert client.delete(f"/api/v1/colleges/{college_id}", headers=pm_headers).status_code == 204
+        # Soft delete college is admin-only; hides it from get
+        assert client.delete(f"/api/v1/colleges/{college_id}", headers=pm_headers).status_code == 403
+        assert client.delete(f"/api/v1/colleges/{college_id}", headers=admin_headers).status_code == 204
         assert client.get(f"/api/v1/colleges/{college_id}", headers=viewer_headers).status_code == 404
     finally:
         app.dependency_overrides.clear()
@@ -440,10 +458,12 @@ def test_mou_state_machine_optimistic_lock_renewal_and_deliverables() -> None:
 
 
 def test_enquiries_conversions_activities_and_audit_logs() -> None:
+    admin = _make_admin()
     manager, coord, _viewer = _seed_users()
-    session = _InMemoryAsyncSession([manager, coord])
+    session = _InMemoryAsyncSession([admin, manager, coord])
     client = _client_with_store(session)
     try:
+        admin_headers = {"Authorization": f"Bearer {create_access_token(str(admin.id), admin.role)}"}
         pm_headers = {"Authorization": f"Bearer {create_access_token(str(manager.id), manager.role)}"}
         coord_headers = {"Authorization": f"Bearer {create_access_token(str(coord.id), coord.role)}"}
 
@@ -573,9 +593,17 @@ def test_enquiries_conversions_activities_and_audit_logs() -> None:
         assert completed.json()["status"] == "completed"
         assert completed.json()["outcome"] == "positive"
 
-        # Audit logs recorded across operations
-        audits = client.get("/api/v1/audit-logs", headers=pm_headers)
+        # Soft-delete enquiry & follow-up activity (admin only)
+        assert client.delete(f"/api/v1/enquiries/{e1_id}", headers=pm_headers).status_code == 403
+        assert client.delete(f"/api/v1/activities/{act_id}", headers=pm_headers).status_code == 403
+        assert client.delete(f"/api/v1/enquiries/{e1_id}", headers=admin_headers).status_code == 204
+        assert client.delete(f"/api/v1/activities/{act_id}", headers=admin_headers).status_code == 204
+        assert client.get(f"/api/v1/enquiries/{e1_id}", headers=admin_headers).status_code == 404
+
+        # Audit logs recorded across operations (admin only)
+        assert client.get("/api/v1/audit-logs", headers=pm_headers).status_code == 403
+        audits = client.get("/api/v1/audit-logs", headers=admin_headers)
         assert audits.status_code == 200
-        assert audits.json()["total"] >= 6
+        assert audits.json()["total"] >= 8
     finally:
         app.dependency_overrides.clear()

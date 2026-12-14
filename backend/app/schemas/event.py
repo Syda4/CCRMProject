@@ -54,6 +54,7 @@ class EventCreate(BaseModel):
     status: EventStatus = EventStatus.PLANNED
     organizer_id: UUID | None = None
     primary_faculty_id: UUID | None = None
+    override_blackout: bool = False
     form_schema: list[dict[str, Any]] = Field(default_factory=list)
     sessions: list[EventSessionCreate] = Field(default_factory=list)
 

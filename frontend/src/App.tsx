@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { AuthProvider, useAuth } from "./context/AuthContext";
+import { UndoProvider } from "./context/UndoContext";
+import { AdminPage } from "./pages/AdminPage";
 import { CertificateVerifyPage } from "./pages/CertificateVerifyPage";
 import { CollegesPage } from "./pages/CollegesPage";
 import { DashboardPage } from "./pages/DashboardPage";
@@ -10,6 +12,7 @@ import { EventsPage } from "./pages/EventsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MousPage } from "./pages/MousPage";
 import { NotificationsPage } from "./pages/NotificationsPage";
+import { StudentsPage } from "./pages/StudentsPage";
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -25,27 +28,31 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
 export function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/verify-certificate" element={<CertificateVerifyPage />} />
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Layout />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<DashboardPage />} />
-            <Route path="colleges" element={<CollegesPage />} />
-            <Route path="mous" element={<MousPage />} />
-            <Route path="enquiries" element={<EnquiriesPage />} />
-            <Route path="events" element={<EventsPage />} />
-            <Route path="notifications" element={<NotificationsPage />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <UndoProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/verify-certificate" element={<CertificateVerifyPage />} />
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<DashboardPage />} />
+              <Route path="colleges" element={<CollegesPage />} />
+              <Route path="mous" element={<MousPage />} />
+              <Route path="enquiries" element={<EnquiriesPage />} />
+              <Route path="events" element={<EventsPage />} />
+              <Route path="students" element={<StudentsPage />} />
+              <Route path="notifications" element={<NotificationsPage />} />
+              <Route path="admin" element={<AdminPage />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </UndoProvider>
     </AuthProvider>
   );
 }

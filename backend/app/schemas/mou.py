@@ -109,6 +109,10 @@ class MoURead(BaseModel):
     terms_metadata: dict[str, Any]
     owner_id: UUID
     version: int
+    muq_score: int = 0
+    muq_classification: str = "not_started"
+    execution_pct: int = 0
+    elapsed_pct: int = 0
     created_at: datetime
     updated_at: datetime
 

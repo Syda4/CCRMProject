@@ -8,9 +8,10 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope, get_scoped_college_ids
 from app.models.college import College
-from app.models.enums import AuditAction, UserRole
+from app.models.enums import AuditAction
 from app.models.event import Student
 from app.models.user import User
 from app.schemas.event import StudentCreate, StudentListResponse, StudentRead, StudentUpdate
@@ -38,7 +39,13 @@ async def list_students(
     offset: int = Query(default=0, ge=0),
 ) -> StudentListResponse:
     """List active student profiles with college, batch, JSONB skill, and search filters."""
+    allowed_ids = await get_scoped_college_ids(db, _user)
+    if allowed_ids is not None and not allowed_ids:
+        return StudentListResponse(items=[], total=0, limit=limit, offset=offset)
+
     filters = [Student.deleted_at.is_(None)]
+    if allowed_ids is not None:
+        filters.append(Student.college_id.in_(allowed_ids))
     if college_id is not None:
         filters.append(Student.college_id == college_id)
     if department_id is not None:
@@ -77,13 +84,10 @@ async def create_student(
     payload: StudentCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("students:write"))],
 ) -> Student:
     """Create a student profile enforcing active (college_id, roll_number) and email uniqueness."""
-    await get_active_or_404(db, College, payload.college_id, "College not found")
+    await assert_college_in_scope(db, actor, payload.college_id)
     await verify_department_belongs_to_college(db, payload.college_id, payload.department_id)
 
     dup = await db.execute(
@@ -132,10 +136,12 @@ async def create_student(
 async def get_student(
     student_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> Student:
     """Retrieve a single active student profile."""
-    return await get_active_or_404(db, Student, student_id, "Student not found")
+    student = await get_active_or_404(db, Student, student_id, "Student not found")
+    await assert_college_in_scope(db, user, student.college_id)
+    return student
 
 
 @router.patch("/{student_id}", response_model=StudentRead)
@@ -144,13 +150,11 @@ async def update_student(
     payload: StudentUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("students:write"))],
 ) -> Student:
     """Update student academic profile or skill tags."""
     student = await get_active_or_404(db, Student, student_id, "Student not found")
+    await assert_college_in_scope(db, actor, student.college_id)
     updates = payload.model_dump(exclude_unset=True)
     if "department_id" in updates:
         await verify_department_belongs_to_college(db, student.college_id, updates["department_id"])
@@ -175,10 +179,11 @@ async def delete_student(
     student_id: UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("students:delete"))],
 ) -> None:
-    """Soft-delete a student profile."""
+    """Soft-delete a student profile (admin only)."""
     student = await get_active_or_404(db, Student, student_id, "Student not found")
+    await assert_college_in_scope(db, actor, student.college_id)
     student.soft_delete()
     await record_audit_log(
         db,

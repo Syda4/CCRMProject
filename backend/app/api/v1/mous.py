@@ -9,9 +9,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope, get_scoped_college_ids
 from app.models.college import College
-from app.models.enums import AuditAction, MoUStatus, MoUType, UserRole
+from app.models.enums import AuditAction, MoUStatus, MoUType
 from app.models.mou import MoU, MoUDeliverable
 from app.models.user import User
 from app.schemas.mou import (
@@ -33,8 +34,24 @@ from app.services.crud_helpers import (
     json_safe_value,
 )
 from app.services.mou import sync_deliverable_status, validate_mou_transition
+from app.services.signals import compute_mou_muq
 
 router = APIRouter(prefix="/mous", tags=["mous"])
+
+
+def _serialize_mou(mou: MoU, deliverables: list[MoUDeliverable]) -> MoURead:
+    data = MoURead.model_validate(mou).model_dump()
+    data.update(compute_mou_muq(mou, deliverables))
+    return MoURead(**data)
+
+
+def _build_mou_detail(mou: MoU, deliverables: list[MoUDeliverable]) -> MoUDetailRead:
+    """Serialize an MoU and explicit deliverables without triggering lazy ORM relationship loads."""
+    base = _serialize_mou(mou, deliverables).model_dump()
+    return MoUDetailRead(
+        **base,
+        deliverables=[MoUDeliverableRead.model_validate(d) for d in deliverables],
+    )
 
 
 @router.get("", response_model=MoUListResponse)
@@ -49,7 +66,13 @@ async def list_mous(
     offset: int = Query(default=0, ge=0),
 ) -> MoUListResponse:
     """List active MoUs with college, status, type, and expiry-window filters."""
+    allowed_ids = await get_scoped_college_ids(db, _user)
+    if allowed_ids is not None and not allowed_ids:
+        return MoUListResponse(items=[], total=0, limit=limit, offset=offset)
+
     filters = [MoU.deleted_at.is_(None)]
+    if allowed_ids is not None:
+        filters.append(MoU.college_id.in_(allowed_ids))
     if college_id is not None:
         filters.append(MoU.college_id == college_id)
     if mou_status is not None:
@@ -66,8 +89,17 @@ async def list_mous(
         await db.execute(select(MoU).where(*filters).order_by(MoU.expiry_date.asc()).limit(limit).offset(offset))
     ).scalars().all()
 
+    deliv_by_mou: dict[UUID, list[MoUDeliverable]] = {}
+    if rows:
+        mou_ids = [m.id for m in rows]
+        all_delivs = (
+            await db.execute(select(MoUDeliverable).where(MoUDeliverable.mou_id.in_(mou_ids)))
+        ).scalars().all()
+        for d in all_delivs:
+            deliv_by_mou.setdefault(d.mou_id, []).append(d)
+
     return MoUListResponse(
-        items=[MoURead.model_validate(m) for m in rows],
+        items=[_serialize_mou(m, deliv_by_mou.get(m.id, [])) for m in rows],
         total=total,
         limit=limit,
         offset=offset,
@@ -79,10 +111,10 @@ async def create_mou(
     payload: MoUCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("mous:write"))],
 ) -> MoUDetailRead:
     """Create a new MoU and optional deliverables for an active partner college."""
-    await get_active_or_404(db, College, payload.college_id, "College not found")
+    await assert_college_in_scope(db, actor, payload.college_id)
 
     dup = await db.execute(select(MoU).where(MoU.mou_number == payload.mou_number))
     if dup.scalar_one_or_none() is not None:
@@ -143,25 +175,22 @@ async def create_mou(
     await db.commit()
     await db.refresh(mou)
 
-    result = MoUDetailRead.model_validate(mou)
-    result.deliverables = [MoUDeliverableRead.model_validate(d) for d in created_deliverables]
-    return result
+    return _build_mou_detail(mou, created_deliverables)
 
 
 @router.get("/{mou_id}", response_model=MoUDetailRead)
 async def get_mou(
     mou_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> MoUDetailRead:
     """Retrieve a single MoU along with its deliverables."""
     mou = await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    await assert_college_in_scope(db, user, mou.college_id)
     deliverables = (
         await db.execute(select(MoUDeliverable).where(MoUDeliverable.mou_id == mou_id))
     ).scalars().all()
-    detail = MoUDetailRead.model_validate(mou)
-    detail.deliverables = [MoUDeliverableRead.model_validate(d) for d in deliverables]
-    return detail
+    return _build_mou_detail(mou, list(deliverables))
 
 
 @router.patch("/{mou_id}", response_model=MoURead)
@@ -170,10 +199,11 @@ async def update_mou(
     payload: MoUUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("mous:write"))],
 ) -> MoU:
     """Update MoU fields or transition status using optimistic version locking."""
     mou = await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    await assert_college_in_scope(db, actor, mou.college_id)
     if mou.version != payload.version:
         check_and_bump_version(mou, payload.version)
 
@@ -213,10 +243,11 @@ async def renew_mou(
     payload: MoURenewRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("mous:write"))],
 ) -> MoUDetailRead:
     """Renew an MoU by marking the parent 'renewed' and creating a linked child MoU."""
     parent = await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    await assert_college_in_scope(db, actor, parent.college_id)
     if parent.version != payload.version:
         check_and_bump_version(parent, payload.version)
     validate_mou_transition(parent.status, MoUStatus.RENEWED.value)
@@ -286,9 +317,7 @@ async def renew_mou(
     await db.commit()
     await db.refresh(child)
 
-    detail = MoUDetailRead.model_validate(child)
-    detail.deliverables = [MoUDeliverableRead.model_validate(d) for d in created_deliverables]
-    return detail
+    return _build_mou_detail(child, created_deliverables)
 
 
 @router.post("/{mou_id}/deliverables", response_model=MoUDeliverableRead, status_code=status.HTTP_201_CREATED)
@@ -297,10 +326,11 @@ async def add_deliverable(
     payload: MoUDeliverableCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("mous:write"))],
 ) -> MoUDeliverable:
     """Attach a deliverable target to an existing active MoU."""
-    await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    mou = await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    await assert_college_in_scope(db, actor, mou.college_id)
     deliverable = MoUDeliverable(
         mou_id=mou_id,
         title=payload.title,
@@ -331,14 +361,12 @@ async def update_deliverable_progress(
     payload: MoUDeliverableProgressUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("deliverables:progress"))],
 ) -> MoUDeliverable:
     """Record deliverable completion progress and auto-update status."""
     deliverable = await get_active_or_404(db, MoUDeliverable, deliverable_id, "Deliverable not found")
-    await get_active_or_404(db, MoU, deliverable.mou_id, "Parent MoU not found")
+    parent_mou = await get_active_or_404(db, MoU, deliverable.mou_id, "Parent MoU not found")
+    await assert_college_in_scope(db, actor, parent_mou.college_id)
     before_count = deliverable.completed_count
     before_status = deliverable.status
 
@@ -373,10 +401,11 @@ async def delete_mou(
     mou_id: UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("mous:delete"))],
 ) -> None:
-    """Soft-delete an MoU."""
+    """Soft-delete an MoU (admin only)."""
     mou = await get_active_or_404(db, MoU, mou_id, "MoU not found")
+    await assert_college_in_scope(db, actor, mou.college_id)
     mou.soft_delete()
     await record_audit_log(
         db,

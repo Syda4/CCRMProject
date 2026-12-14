@@ -9,9 +9,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
 from app.core.security import create_access_token, hash_password, verify_password
-from app.models.enums import AuditAction, UserRole
+from app.models.enums import AuditAction
 from app.models.user import User
 from app.schemas.auth import TokenResponse, UserCreate, UserRead
 from app.services.audit import record_audit_log
@@ -58,7 +58,7 @@ async def register_user(
     payload: UserCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    admin_user: Annotated[User, Depends(require_roles(UserRole.ADMIN))],
+    admin_user: Annotated[User, Depends(require_permission("users:manage"))],
 ) -> User:
     """Create a new internal CCRM user account (admin only)."""
     existing = await db.execute(select(User).where(User.email == payload.email))

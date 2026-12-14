@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import INET, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.core.permissions import has_role_permission
 from app.models.base import TimestampMixin, UUIDMixin
 from app.models.enums import UserRole
 
@@ -34,6 +35,12 @@ class User(UUIDMixin, TimestampMixin, Base):
     roster_import_jobs = relationship("RosterImportJob", back_populates="uploader")
     notifications = relationship("Notification", back_populates="user")
     audit_logs = relationship("AuditLog", back_populates="actor")
+
+    def has_permission(self, action: str) -> bool:
+        """Return True if this active user's RBAC role grants the given action."""
+        if not self.is_active:
+            return False
+        return has_role_permission(self.role, action)
 
 
 class AuditLog(Base):

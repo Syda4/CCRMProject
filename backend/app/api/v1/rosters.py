@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import AsyncSessionLocal, get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope
 from app.models.college import College
-from app.models.enums import AuditAction, JobStatus, UserRole
+from app.models.enums import AuditAction, JobStatus
 from app.models.event import Event
 from app.models.operations import RosterImportJob
 from app.models.user import User
@@ -52,15 +53,12 @@ async def upload_roster_import(
     request: Request,
     background_tasks: BackgroundTasks,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("rosters:import"))],
     file: UploadFile = File(...),
     event_id: UUID | None = Query(default=None),
 ) -> RosterImportJob:
     """Upload a CSV/XLSX student roster and enqueue Celery batch processing."""
-    await get_active_or_404(db, College, college_id, "College not found")
+    await assert_college_in_scope(db, actor, college_id)
     if event_id is not None:
         event = await get_active_or_404(db, Event, event_id, "Event not found")
         if event.college_id != college_id:
@@ -142,10 +140,11 @@ async def upload_roster_import(
 async def get_roster_import_status(
     job_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> RosterImportJob:
     """Check progress and row-level error report of an async roster import job."""
     job = (await db.execute(select(RosterImportJob).where(RosterImportJob.id == job_id))).scalar_one_or_none()
     if job is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roster import job not found")
+    await assert_college_in_scope(db, user, job.college_id)
     return job

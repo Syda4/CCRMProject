@@ -56,3 +56,19 @@ def require_roles(*allowed_roles: UserRole) -> Callable[..., User]:
         return current_user
 
     return _role_checker
+
+
+def require_permission(action: str) -> Callable[..., User]:
+    """Return a dependency enforcing User.has_permission(action) for the active user."""
+
+    async def _permission_checker(
+        current_user: Annotated[User, Depends(get_current_user)],
+    ) -> User:
+        if not current_user.has_permission(action):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Insufficient permissions for this operation",
+            )
+        return current_user
+
+    return _permission_checker

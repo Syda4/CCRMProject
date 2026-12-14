@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import require_roles
+from app.core.deps import require_permission
 from app.models.enums import AuditAction, UserRole
 from app.models.user import User
 from app.schemas.auth import UserListResponse, UserRead, UserUpdate
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 @router.get("", response_model=UserListResponse)
 async def list_users(
     db: Annotated[AsyncSession, Depends(get_db)],
-    _actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    _actor: Annotated[User, Depends(require_permission("users:list"))],
     role: UserRole | None = Query(default=None),
     is_active: bool | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
@@ -56,7 +56,7 @@ async def update_user(
     payload: UserUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    admin_user: Annotated[User, Depends(require_roles(UserRole.ADMIN))],
+    admin_user: Annotated[User, Depends(require_permission("users:manage"))],
 ) -> User:
     """Update a user's role, region scope, full name, or active status (admin only)."""
     result = await db.execute(select(User).where(User.id == user_id))

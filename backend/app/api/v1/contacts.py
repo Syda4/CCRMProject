@@ -8,9 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope
 from app.models.college import College, InstitutionalContact
-from app.models.enums import AuditAction, ContactRole, ContactStatus, UserRole
+from app.models.enums import AuditAction, ContactRole, ContactStatus
 from app.models.user import User
 from app.schemas.college import ContactCreate, ContactListResponse, ContactRead, ContactUpdate
 from app.services.audit import record_audit_log
@@ -45,12 +46,12 @@ async def _demote_existing_primary(
 async def list_college_contacts(
     college_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
     role_category: ContactRole | None = Query(default=None),
     contact_status: ContactStatus | None = Query(default=None, alias="status"),
 ) -> ContactListResponse:
     """List active institutional contacts for a college."""
-    await get_active_or_404(db, College, college_id, "College not found")
+    await assert_college_in_scope(db, user, college_id)
     filters = [
         InstitutionalContact.college_id == college_id,
         InstitutionalContact.deleted_at.is_(None),
@@ -81,13 +82,10 @@ async def create_college_contact(
     payload: ContactCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("contacts:write"))],
 ) -> InstitutionalContact:
     """Create an institutional contact for a college, enforcing unique email and single primary."""
-    await get_active_or_404(db, College, college_id, "College not found")
+    await assert_college_in_scope(db, actor, college_id)
     await verify_department_belongs_to_college(db, college_id, payload.department_id)
     existing = await db.execute(
         select(InstitutionalContact).where(
@@ -144,14 +142,17 @@ async def update_contact(
     payload: ContactUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("contacts:write"))],
 ) -> InstitutionalContact:
     """Update institutional contact details, status, or primary flag."""
     contact = await get_active_or_404(db, InstitutionalContact, contact_id, "Contact not found")
+    await assert_college_in_scope(db, actor, contact.college_id)
     updates = payload.model_dump(exclude_unset=True)
+    if ("is_primary" in updates or "status" in updates) and not actor.has_permission("contacts:manage_primary"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only partnership managers or admins can change primary contact or contact status",
+        )
     if "department_id" in updates:
         await verify_department_belongs_to_college(db, contact.college_id, updates["department_id"])
 
@@ -194,10 +195,11 @@ async def delete_contact(
     contact_id: UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("contacts:delete"))],
 ) -> None:
-    """Soft-delete an institutional contact."""
+    """Soft-delete an institutional contact (admin only)."""
     contact = await get_active_or_404(db, InstitutionalContact, contact_id, "Contact not found")
+    await assert_college_in_scope(db, actor, contact.college_id)
     contact.soft_delete()
     contact.is_primary = False
     await record_audit_log(

@@ -8,9 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope, get_scoped_college_ids
 from app.models.college import College
-from app.models.enums import AuditAction, EventMode, EventStatus, EventType, UserRole
+from app.models.enums import AuditAction, EventMode, EventStatus, EventType
 from app.models.event import Event, EventSession
 from app.models.mou import MoU, MoUDeliverable
 from app.models.user import User
@@ -26,8 +27,18 @@ from app.schemas.event import (
 from app.services.audit import record_audit_log
 from app.services.crud_helpers import apply_updates_and_diff, get_active_or_404, json_safe_value
 from app.services.mou import sync_deliverable_status
+from app.services.signals import find_blackout_conflicts
 
 router = APIRouter(prefix="/events", tags=["events"])
+
+
+def _build_event_detail(event: Event, sessions: list[EventSession]) -> EventDetailRead:
+    """Serialize an Event and explicit sessions without triggering lazy ORM relationship loads."""
+    base = EventRead.model_validate(event).model_dump()
+    return EventDetailRead(
+        **base,
+        sessions=[EventSessionRead.model_validate(s) for s in sessions],
+    )
 
 
 @router.get("", response_model=EventListResponse)
@@ -43,7 +54,13 @@ async def list_events(
     offset: int = Query(default=0, ge=0),
 ) -> EventListResponse:
     """List active events and workshops with filtering and pagination."""
+    allowed_ids = await get_scoped_college_ids(db, _user)
+    if allowed_ids is not None and not allowed_ids:
+        return EventListResponse(items=[], total=0, limit=limit, offset=offset)
+
     filters = [Event.deleted_at.is_(None)]
+    if allowed_ids is not None:
+        filters.append(Event.college_id.in_(allowed_ids))
     if college_id is not None:
         filters.append(Event.college_id == college_id)
     if mou_id is not None:
@@ -73,13 +90,19 @@ async def create_event(
     payload: EventCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("events:write"))],
 ) -> EventDetailRead:
     """Create an Event/Workshop with optional multi-track sessions and dynamic registration schema."""
-    await get_active_or_404(db, College, payload.college_id, "College not found")
+    college = await assert_college_in_scope(db, actor, payload.college_id)
+    conflicts = find_blackout_conflicts(college, payload.start_at, payload.end_at)
+    if conflicts and not payload.override_blackout:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "message": "Academic calendar blackout conflict detected for the selected dates",
+                "conflicts": conflicts,
+            },
+        )
     if payload.mou_id is not None:
         mou = await get_active_or_404(db, MoU, payload.mou_id, "MoU not found")
         if mou.college_id != payload.college_id:
@@ -146,27 +169,24 @@ async def create_event(
     await db.commit()
     await db.refresh(event)
 
-    detail = EventDetailRead.model_validate(event)
-    detail.sessions = [EventSessionRead.model_validate(s) for s in created_sessions]
-    return detail
+    return _build_event_detail(event, created_sessions)
 
 
 @router.get("/{event_id}", response_model=EventDetailRead)
 async def get_event(
     event_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> EventDetailRead:
     """Retrieve a single active Event along with its scheduled sessions."""
     event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, user, event.college_id)
     sessions = (
         await db.execute(
             select(EventSession).where(EventSession.event_id == event_id).order_by(EventSession.session_start)
         )
     ).scalars().all()
-    detail = EventDetailRead.model_validate(event)
-    detail.sessions = [EventSessionRead.model_validate(s) for s in sessions]
-    return detail
+    return _build_event_detail(event, list(sessions))
 
 
 @router.patch("/{event_id}", response_model=EventRead)
@@ -175,13 +195,11 @@ async def update_event(
     payload: EventUpdate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("events:write"))],
 ) -> Event:
     """Update an Event; auto-credits linked MoU deliverable when marked completed."""
     event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
     updates = payload.model_dump(exclude_unset=True)
 
     new_start = updates.get("start_at", event.start_at)
@@ -249,13 +267,11 @@ async def add_event_session(
     payload: EventSessionCreate,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("events:write"))],
 ) -> EventSession:
     """Schedule a speaker/track session under an existing active Event."""
-    await get_active_or_404(db, Event, event_id, "Event not found")
+    event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
     session_obj = EventSession(
         event_id=event_id,
         title=payload.title,
@@ -288,10 +304,11 @@ async def delete_event(
     event_id: UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    actor: Annotated[User, Depends(require_permission("events:delete"))],
 ) -> None:
-    """Soft-delete an Event."""
+    """Soft-delete an Event (admin only)."""
     event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
     event.soft_delete()
     await record_audit_log(
         db,

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, Check } from "lucide-react";
+import { Bell } from "lucide-react";
 import { StatusPill } from "../components/Badges";
 import { ApiError, apiFetch } from "../lib/api";
 import type { NotificationItem } from "../types/api";
@@ -22,41 +22,41 @@ export function NotificationsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-stone-900">Alerts & Notifications</h1>
-        <p className="text-sm text-stone-500">
-          Automated MoU expiry warnings, SLA breach alerts, follow-up reminders, and roster import updates
+      <div className="border-b border-stone-200 pb-5">
+        <h1 className="text-3xl font-bold text-stone-900">Notifications</h1>
+        <p className="mt-1 text-sm text-stone-600">
+          Renewal reminders, overdue enquiry alerts, and roster processing updates
         </p>
       </div>
 
       {markReadMutation.error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-800">
           {markReadMutation.error instanceof ApiError
             ? markReadMutation.error.message
             : "Failed to mark notification read"}
         </div>
       )}
 
-      <div className="rounded-xl border border-stone-200 bg-white shadow-2xs">
-        <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-stone-500">
+      <div className="rounded-2xl border border-stone-200 bg-white shadow-2xs">
+        <div className="flex items-center justify-between border-b border-stone-200 px-5 py-3 text-xs font-semibold uppercase tracking-wide text-stone-600">
           <span className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-teal-700" />
-            Feed ({data?.total ?? 0})
+            Activity Feed
           </span>
           <span className="font-mono">{data?.unread_count ?? 0} unread</span>
         </div>
 
         {isLoading ? (
-          <div className="p-5 text-sm text-stone-500">Loading notifications...</div>
+          <div className="p-5 text-sm text-stone-600">Loading notifications...</div>
         ) : data?.items.length === 0 ? (
-          <div className="p-5 text-sm text-stone-500">No notifications yet.</div>
+          <div className="p-5 text-sm text-stone-600">No notifications yet.</div>
         ) : (
           <div className="divide-y divide-stone-100">
             {data?.items.map((n) => (
               <div
                 key={n.id}
                 className={`flex flex-wrap items-center justify-between gap-4 px-5 py-4 ${
-                  n.is_read ? "bg-white" : "bg-teal-50/40"
+                  n.is_read ? "bg-white" : "border-l-4 border-teal-700 bg-stone-50"
                 }`}
               >
                 <div>
@@ -64,17 +64,16 @@ export function NotificationsPage() {
                     <StatusPill value={n.category} />
                     <span className="text-sm font-semibold text-stone-900">{n.title}</span>
                   </div>
-                  <p className="mt-1 text-xs text-stone-600">{n.message}</p>
-                  <div className="mt-1 text-[11px] text-stone-400">{new Date(n.created_at).toLocaleString()}</div>
+                  <p className="mt-1 text-xs text-stone-700">{n.message}</p>
+                  <div className="mt-1 text-[11px] text-stone-600">{new Date(n.created_at).toLocaleString()}</div>
                 </div>
                 {!n.is_read && (
                   <button
                     type="button"
                     onClick={() => markReadMutation.mutate(n.id)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-3 py-1.5 text-xs font-medium text-stone-700 hover:bg-stone-50"
+                    className="text-xs font-medium text-teal-800 underline-offset-4 hover:underline"
                   >
-                    <Check className="h-3.5 w-3.5 text-emerald-700" />
-                    Mark Read
+                    Mark read
                   </button>
                 )}
               </div>

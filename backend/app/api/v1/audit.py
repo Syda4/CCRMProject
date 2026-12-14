@@ -8,8 +8,8 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import require_roles
-from app.models.enums import AuditAction, UserRole
+from app.core.deps import require_permission
+from app.models.enums import AuditAction
 from app.models.user import AuditLog, User
 from app.schemas.enquiry import AuditLogListResponse, AuditLogRead
 
@@ -19,7 +19,7 @@ router = APIRouter(prefix="/audit-logs", tags=["audit"])
 @router.get("", response_model=AuditLogListResponse)
 async def list_audit_logs(
     db: Annotated[AsyncSession, Depends(get_db)],
-    _actor: Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER))],
+    _actor: Annotated[User, Depends(require_permission("audit:read"))],
     entity_type: str | None = Query(default=None),
     entity_id: UUID | None = Query(default=None),
     action: AuditAction | None = Query(default=None),

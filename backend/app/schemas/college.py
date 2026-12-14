@@ -1,10 +1,10 @@
 """Pydantic v2 schemas for Colleges, Departments, and Institutional Contacts."""
 
-from datetime import datetime
-from typing import Any
+from datetime import date, datetime
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
 from app.models.enums import CollegeStatus, CollegeTier, CollegeType, ContactRole, ContactStatus
 
@@ -52,8 +52,37 @@ class CollegeRead(BaseModel):
     accreditation_meta: dict[str, Any]
     relationship_score: int
     account_owner_id: UUID
+    pulse: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
+
+
+class CalendarWindowCreate(BaseModel):
+    label: str = Field(min_length=2, max_length=120)
+    window_type: Literal["exam", "vacation", "placement_season", "fest"]
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> "CalendarWindowCreate":
+        if self.end_date < self.start_date:
+            raise ValueError("end_date must be on or after start_date")
+        return self
+
+
+class CalendarWindowUpdate(BaseModel):
+    label: str | None = Field(default=None, min_length=2, max_length=120)
+    window_type: Literal["exam", "vacation", "placement_season", "fest"] | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+
+class CalendarWindowRead(BaseModel):
+    id: str
+    label: str
+    window_type: str
+    start_date: str
+    end_date: str
 
 
 class CollegeListResponse(BaseModel):

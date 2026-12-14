@@ -15,6 +15,21 @@ export interface TokenResponse {
   token_type: string;
 }
 
+export interface CalendarWindow {
+  id: string;
+  label: string;
+  window_type: "exam" | "vacation" | "placement_season" | "fest" | string;
+  start_date: string;
+  end_date: string;
+}
+
+export interface AcademicPulse {
+  status: "active" | "cooling" | "dormant" | "blackout_paused" | string;
+  days_remaining: number;
+  last_touch_at?: string;
+  active_blackout?: CalendarWindow | null;
+}
+
 export interface College {
   id: string;
   name: string;
@@ -26,9 +41,14 @@ export interface College {
   state: string;
   country: string;
   website: string | null;
-  accreditation_meta: Record<string, unknown>;
+  accreditation_meta: Record<string, unknown> & {
+    calendar_windows?: CalendarWindow[];
+    demanded_skills?: string[];
+    offered_skills?: string[];
+  };
   relationship_score: number;
   account_owner_id: string;
+  pulse?: AcademicPulse;
   created_at: string;
   updated_at: string;
 }
@@ -85,6 +105,10 @@ export interface MoU {
   terms_metadata: Record<string, unknown>;
   owner_id: string;
   version: number;
+  muq_score?: number;
+  muq_classification?: string;
+  execution_pct?: number;
+  elapsed_pct?: number;
   created_at: string;
   updated_at: string;
   deliverables?: MoUDeliverable[];
@@ -126,6 +150,8 @@ export interface FollowUpActivity {
   next_follow_up_at: string | null;
   status: string;
   owner_id: string;
+  pulse_refreshed?: boolean;
+  previous_college_touch_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -221,7 +247,71 @@ export interface DashboardSummary {
     tier: string;
     relationship_score: number;
   }>;
+  portfolio_avg_muq?: number;
+  zombie_mous?: number;
+  cooling_or_dormant_colleges?: number;
+  skill_resonance_pct?: number;
+  top_untapped_skills?: string[];
+  flagged_mous?: Array<{
+    id: string;
+    mou_number: string;
+    title: string;
+    status: string;
+    muq_classification: string;
+    muq_score: number;
+    expiry_date: string;
+  }>;
+  flagged_colleges?: Array<{
+    id: string;
+    name: string;
+    code: string;
+    pulse_status: string;
+    days_remaining: number;
+  }>;
+  pulse_distribution?: Record<string, number>;
+  enquiry_stage_counts?: Record<string, number>;
   cached: boolean;
+}
+
+export interface StudentItem {
+  id: string;
+  college_id: string;
+  department_id: string | null;
+  roll_number: string;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  graduation_year: number;
+  cgpa: string | number | null;
+  skills: string[];
+  profile_meta: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudentEngagement {
+  id: string;
+  student_id: string;
+  event_id: string;
+  registration_status: string;
+  attendance_marked_at: string | null;
+  assessment_score: string | number | null;
+  feedback_rating: number | null;
+  feedback_comment: string | null;
+  submission_answers: Record<string, unknown>;
+  certificate_code: string | null;
+  created_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  created_at: string;
+  actor_id: string | null;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  diff_payload: Record<string, unknown>;
+  ip_address: string | null;
 }
 
 export interface PagedResponse<T> {

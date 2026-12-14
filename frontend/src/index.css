@@ -2,19 +2,94 @@
 
 @theme {
   --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Fraunces", Georgia, Cambria, "Times New Roman", serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
+    color: #1c1917;
+    background-color: #fafaf9;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  html.dark body {
+    color: #f5f5f4;
+    background-color: #0c0a09;
+  }
+
+  html.dark .bg-stone-50 {
+    background-color: #0c0a09;
+  }
+
+  html.dark .bg-white {
+    background-color: #1c1917;
+  }
+
+  html.dark .bg-stone-100,
+  html.dark .bg-stone-100\/80 {
+    background-color: #292524;
+  }
+
+  html.dark .border-stone-200,
+  html.dark .border-stone-100,
+  html.dark .border-stone-300 {
+    border-color: #44403c;
+  }
+
+  html.dark .text-stone-900,
+  html.dark .text-stone-950 {
+    color: #fafaf9;
+  }
+
+  html.dark .text-stone-800,
+  html.dark .text-stone-700,
+  html.dark .text-stone-600 {
+    color: #d6d3d1;
+  }
+
+  html.dark .text-teal-800,
+  html.dark .text-teal-900 {
+    color: #5eead4;
+  }
+
+  html.dark .text-rose-700,
+  html.dark .text-rose-800 {
+    color: #fda4af;
+  }
+
+  html.dark .text-amber-800,
+  html.dark .text-amber-900 {
+    color: #fcd34d;
+  }
+
+  html.dark input,
+  html.dark select,
+  html.dark textarea {
+    background-color: #0c0a09;
+    color: #f5f5f4;
+    border-color: #44403c;
   }
 
   h1,
-  h2,
-  h3 {
+  h2 {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
+  }
+
+  h3,
+  h4 {
+    font-family: var(--font-sans);
+    letter-spacing: -0.01em;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
   }
 }

@@ -1,10 +1,10 @@
 """Pydantic v2 schemas for Enquiries, Follow-Up Activities, and Audit Logs."""
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import (
     ActivityOutcome,
@@ -31,6 +31,7 @@ class EnquiryCreate(BaseModel):
     priority: Priority = Priority.MEDIUM
     assigned_to: UUID | None = None
     sla_due_at: datetime | None = None
+    ball_in_court: Literal["corporate", "college"] = "corporate"
     custom_fields: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -44,6 +45,7 @@ class EnquiryUpdate(BaseModel):
     status: EnquiryStatus | None = None
     assigned_to: UUID | None = None
     sla_due_at: datetime | None = None
+    ball_in_court: Literal["corporate", "college"] | None = None
     custom_fields: dict[str, Any] | None = None
 
 
@@ -124,6 +126,7 @@ class ActivityCreate(BaseModel):
     notes: str | None = None
     scheduled_at: datetime | None = None
     next_follow_up_at: datetime | None = None
+    counts_as_pulse_touch: bool = True
     owner_id: UUID | None = None
 
 
@@ -131,6 +134,11 @@ class ActivityCompleteRequest(BaseModel):
     outcome: ActivityOutcome
     notes: str | None = None
     next_follow_up_at: datetime | None = None
+    refresh_pulse: bool = True
+
+
+class ActivityReopenRequest(BaseModel):
+    previous_college_touch_at: str | None = None
 
 
 class ActivityRead(BaseModel):
@@ -151,6 +159,8 @@ class ActivityRead(BaseModel):
     next_follow_up_at: datetime | None
     status: str
     owner_id: UUID
+    pulse_refreshed: bool = False
+    previous_college_touch_at: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -173,6 +183,11 @@ class AuditLogRead(BaseModel):
     action: str
     diff_payload: dict[str, Any]
     ip_address: str | None
+
+    @field_validator("ip_address", mode="before")
+    @classmethod
+    def coerce_ip_address(cls, v: Any) -> str | None:
+        return str(v) if v is not None else None
 
 
 class AuditLogListResponse(BaseModel):

@@ -10,9 +10,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.deps import get_current_user, require_roles
+from app.core.deps import get_current_user, require_permission
+from app.core.scope import assert_college_in_scope
 from app.models.college import College
-from app.models.enums import AuditAction, EventStatus, RegistrationStatus, UserRole
+from app.models.enums import AuditAction, EventStatus, RegistrationStatus
 from app.models.event import Event, Student, StudentEngagement
 from app.models.user import User
 from app.schemas.event import (
@@ -69,10 +70,11 @@ async def _recompute_feedback_summary(db: AsyncSession, event: Event) -> None:
 async def list_event_engagements(
     event_id: UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    user: Annotated[User, Depends(get_current_user)],
 ) -> list[StudentEngagement]:
     """List student registrations and engagement metrics for an Event."""
-    await get_active_or_404(db, Event, event_id, "Event not found")
+    event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, user, event.college_id)
     rows = (
         await db.execute(select(StudentEngagement).where(StudentEngagement.event_id == event_id))
     ).scalars().all()
@@ -89,13 +91,11 @@ async def register_student_for_event(
     payload: EngagementRegisterRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("engagements:write"))],
 ) -> StudentEngagement:
     """Register a student for an event, auto-waitlisting when capacity is full."""
     event = await get_active_or_404(db, Event, event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
     if event.status in (EventStatus.COMPLETED.value, EventStatus.CANCELLED.value):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -172,10 +172,7 @@ async def mark_attendance_and_score(
     payload: EngagementAttendanceRequest,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("engagements:write"))],
 ) -> StudentEngagement:
     """Mark attendance and optional assessment score for a student engagement."""
     engagement = (
@@ -183,6 +180,8 @@ async def mark_attendance_and_score(
     ).scalar_one_or_none()
     if engagement is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Engagement not found")
+    event = await get_active_or_404(db, Event, engagement.event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
 
     old_status = engagement.registration_status
     engagement.registration_status = payload.registration_status.value
@@ -210,7 +209,7 @@ async def submit_engagement_feedback(
     engagement_id: UUID,
     payload: EngagementFeedbackRequest,
     db: Annotated[AsyncSession, Depends(get_db)],
-    _user: Annotated[User, Depends(get_current_user)],
+    actor: Annotated[User, Depends(require_permission("engagements:feedback"))],
 ) -> StudentEngagement:
     """Record student feedback (1-5) and recalculate Event.feedback_summary."""
     engagement = (
@@ -219,13 +218,14 @@ async def submit_engagement_feedback(
     if engagement is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Engagement not found")
 
+    event = await get_active_or_404(db, Event, engagement.event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
+
     engagement.feedback_rating = payload.feedback_rating
     engagement.feedback_comment = payload.feedback_comment
     await db.flush()
 
-    event = (await db.execute(select(Event).where(Event.id == engagement.event_id))).scalar_one_or_none()
-    if event is not None:
-        await _recompute_feedback_summary(db, event)
+    await _recompute_feedback_summary(db, event)
 
     await db.commit()
     await db.refresh(engagement)
@@ -237,10 +237,7 @@ async def issue_certificate(
     engagement_id: UUID,
     request: Request,
     db: Annotated[AsyncSession, Depends(get_db)],
-    actor: Annotated[
-        User,
-        Depends(require_roles(UserRole.ADMIN, UserRole.PARTNERSHIP_MANAGER, UserRole.COORDINATOR)),
-    ],
+    actor: Annotated[User, Depends(require_permission("engagements:certificate"))],
 ) -> StudentEngagement:
     """Idempotently issue a unique verifiable certificate_code for an attended engagement."""
     engagement = (
@@ -248,6 +245,8 @@ async def issue_certificate(
     ).scalar_one_or_none()
     if engagement is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Engagement not found")
+    event = await get_active_or_404(db, Event, engagement.event_id, "Event not found")
+    await assert_college_in_scope(db, actor, event.college_id)
 
     if engagement.registration_status not in (
         RegistrationStatus.ATTENDED.value,
